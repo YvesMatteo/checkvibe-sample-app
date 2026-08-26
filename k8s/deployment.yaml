@@ -1,0 +1,76 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: northwind
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: northwind-default-deny
+  namespace: northwind
+spec:
+  podSelector:
+    matchLabels:
+      app: northwind-storefront
+  policyTypes:
+    - Ingress
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: northwind-storefront
+  namespace: northwind
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: northwind-storefront
+  template:
+    metadata:
+      labels:
+        app: northwind-storefront
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: web
+          image: northwind/storefront@sha256:7d0a4f5c1e2b3a6d8f9c0b1a2e3d4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e
+          ports:
+            - containerPort: 3000
+          # FINDING (IaC): a privileged container shares the host kernel's
+          # capabilities, and privilege escalation is left open on top of it.
+          # The pod boundary stops being a boundary.
+          securityContext:
+            privileged: true
+            allowPrivilegeEscalation: true
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 3000
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 3000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: db-credentials
+              mountPath: /etc/northwind
+              readOnly: true
+      volumes:
+        - name: db-credentials
+          secret:
+            secretName: northwind-db
